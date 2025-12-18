@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crystal Gacha Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background: #fdf2f8; margin: 0; }
+        .font-outfit { font-family: 'Outfit', sans-serif; }
+        .glass { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3); }
+        .active-glow { box-shadow: 0 0 50px rgba(244, 114, 182, 0.8), inset 0 0 20px rgba(255, 255, 255, 0.5); }
+        .crystal-glow { box-shadow: 0 0 25px rgba(244, 114, 182, 0.4); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Audio Service ---
+        const audioService = {
+            ctx: null,
+            init() { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+            playTick(freq = 440) {
+                this.init();
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(0.1, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.1);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.1);
+            },
+            playWin() {
+                this.init();
+                const now = this.ctx.currentTime;
+                [523, 659, 783, 1046].forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.frequency.setValueAtTime(f, now + i * 0.1);
+                    g.gain.setValueAtTime(0.2, now + i * 0.1);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.4);
+                    osc.connect(g); g.connect(this.ctx.destination);
+                    osc.start(now + i * 0.1); osc.stop(now + i * 0.1 + 0.4);
+                });
+            }
+        };
+
+        const App = () => {
+            const [slots, setSlots] = useState([
+                { id: 0, name: "Mystic Ruby", weight: 40 },
+                { id: 1, name: "Celestial Opal", weight: 25 },
+                { id: 2, name: "Dragon Heart", weight: 15 },
+                { id: 3, name: "Void Essence", weight: 10 },
+                { id: 4, name: "Star Fragment", weight: 8 },
+                { id: 5, name: "Divine Tear", weight: 2 },
+            ]);
+            const [gachaState, setGachaState] = useState('idle');
+            const [activeHighlight, setActiveHighlight] = useState(null);
+            const [winningIndex, setWinningIndex] = useState(null);
+            const [showCode, setShowCode] = useState(false);
+            const rollIntervalRef = useRef(null);
+
+            const totalWeight = slots.reduce((acc, slot) => acc + slot.weight, 0);
+
+            // 입력값 수정을 가능하게 하는 핵심 함수
+            const handleUpdateSlot = (id, field, value) => {
+                setSlots(prev => prev.map(s => s.id === id ? { ...s, [field]: value } : s));
+            };
+
+            const handlePull = () => {
+                if (gachaState === 'rolling') return;
+                setGachaState('rolling'); setWinningIndex(null); setActiveHighlight(null);
+                
+                let r = Math.random() * totalWeight;
+                let resultIndex = 0;
+                for (let i = 0; i < slots.length; i++) { if (r < slots[i].weight) { resultIndex = i; break; } r -= slots[i].weight; }
+
+                let count = 0;
+                const run = () => {
+                    setActiveHighlight(count % 6);
+                    audioService.playTick(440 + (count % 6) * 50);
+                    count++;
+                    if (count < 25) {
+                        rollIntervalRef.current = setTimeout(run, 50 + (count * 10));
+                    } else {
+                        setActiveHighlight(resultIndex); setWinningIndex(resultIndex);
+                        setGachaState('result'); audioService.playWin();
+                    }
+                };
+                run();
+            };
+
+            useEffect(() => { lucide.createIcons(); }, [gachaState, showCode]);
+
+            return (
+                <div className="min-h-screen pb-20 px-4 max-w-6xl mx-auto flex flex-col items-center">
+                    <header className="py-10 text-center">
+                        <h1 className="text-4xl font-outfit font-extrabold text-pink-900 mb-2 uppercase tracking-tighter">Crystal Gacha <span className="text-pink-500">Pro</span></h1>
+                        <p className="text-pink-400 font-medium">Weighted RNG Prototype Tool</p>
+                    </header>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 w-full">
+                        {/* 왼쪽 설정창 */}
+                        <div className="lg:col-span-4 space-y-4">
+                            <div className="glass rounded-3xl p-6 shadow-xl">
+                                <h2 className="font-bold text-pink-900 mb-4 border-b pb-2">Slot Config</h2>
+                                {slots.map(slot => (
+                                    <div key={slot.id} className="mb-4 p-3 bg-white/60 rounded-xl border border-pink-100">
+                                        {/* 핵심 수정: onChange와 value 연결 */}
+                                        <input 
+                                            type="text" 
+                                            value={slot.name} 
+                                            onChange={(e) => handleUpdateSlot(slot.id, 'name', e.target.value)} 
+                                            className="w-full bg-transparent font-bold text-pink-800 border-none focus:ring-2 focus:ring-pink-300 rounded px-1 outline-none mb-2"
+                                        />
+                                        <div className="flex items-center gap-3">
+                                            <input type="range" min="1" max="100" value={slot.weight} onChange={(e) => handleUpdateSlot(slot.id, 'weight', parseInt(e.target.value))} className="w-full accent-pink-500 cursor-pointer"/>
+                                            <span className="text-xs font-mono text-pink-600 font-bold w-6">{slot.weight}</span>
+                                        </div>
+                                    </div>
+                                ))}
+                                <p className="text-[10px] text-pink-400 text-right uppercase font-bold">Total Weight: {totalWeight}</p>
+                            </div>
+                        </div>
+
+                        {/* 오른쪽 게임 화면 */}
+                        <div className="lg:col-span-8 space-y-8">
+                            <div className="glass rounded-[3rem] p-10 shadow-2xl flex flex-col items-center">
+                                <div className="grid grid-cols-3 gap-8 mb-10">
+                                    {slots.map((slot, i) => (
+                                        <div key={slot.id} className="flex flex-col items-center">
+                                            <div className={`w-20 h-20 md:w-28 md:h-28 rounded-full transition-all duration-300 flex items-center justify-center 
+                                                ${activeHighlight === i ? 'scale-110 active-glow bg-gradient-to-br from-pink-400 to-pink-600' : 'bg-pink-200 crystal-glow'}
+                                                ${winningIndex === i ? 'animate-bounce' : ''}`}>
+                                                <i data-lucide="sparkles" className="text-white opacity-60"></i>
+                                            </div>
+                                            <span className="text-[10px] font-bold text-pink-700 mt-2 uppercase">{slot.name}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="text-center w-full max-w-xs">
+                                    <div className="h-12 flex items-center justify-center mb-4">
+                                        {gachaState === 'result' && winningIndex !== null && (
+                                            <p className="text-2xl font-black text-pink-900 animate-pulse">{slots[winningIndex].name}!</p>
+                                        )}
+                                    </div>
+                                    <button onClick={handlePull} disabled={gachaState === 'rolling'} className="w-full py-4 rounded-2xl bg-pink-500 text-white font-black text-lg shadow-lg hover:bg-pink-600 transition-all active:scale-95 disabled:opacity-50">
+                                        {gachaState === 'rolling' ? 'SUMMONING...' : 'PULL CAPSULE'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
